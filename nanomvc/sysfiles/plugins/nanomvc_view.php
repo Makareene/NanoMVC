@@ -20,6 +20,9 @@ class NanoMVC_View {
   /** Variables shared by all views rendered by this instance. */
   protected array $view_vars = [];
 
+  /** Variables passed to the current view before extraction. */
+  protected ?array $cur_vars = null;
+
   /** Path of the view currently being rendered, or false if none is active. */
   protected string|bool $filepath = false;
 
@@ -36,17 +39,32 @@ class NanoMVC_View {
    * assign view variables
    *
    * @access public
-   * @param  mixed $key   key of assignment, or array of values
-   * @param  mixed|null $value value of assignment
+   * @param  string|int|array|object $key variable key or collection of values
+   * @param  mixed $value value for a single variable
    */    
   public function assign(mixed $key, mixed $value = null): void {
-    if (isset($value)) $this->view_vars[$key] = $value;
-    else
-      foreach ($key as $k => $v)
-        if (is_int($k))
-          $this->view_vars[] = $v;
-        else
-          $this->view_vars[$k] = $v;
+    if (is_string($key) || is_int($key)) {
+      $this->_check_reserved_view_var($key);
+      $this->view_vars[$key] = $value;
+      return;
+    }
+
+    if (!is_array($key) && !is_object($key))
+      throw new InvalidArgumentException('View assignment expects a string or integer key, an array, or an object.', 500);
+
+    foreach ($key as $k => $v) {
+      $this->_check_reserved_view_var($k);
+      if (is_int($k))
+        $this->view_vars[] = $v;
+      else
+        $this->view_vars[$k] = $v;
+    }
+  }
+
+  /** Check a variable key or a view data array for the reserved name. */
+  protected function _check_reserved_view_var(mixed $key): void {
+    if ($key === 'this' || (is_array($key) && array_key_exists('this', $key)))
+      throw new InvalidArgumentException('View variable "this" is reserved.', 500);
   }
 
   /**
@@ -74,16 +92,39 @@ class NanoMVC_View {
    * @return string contents of view
    */    
   public function fetch(string $filename, ?array $view_vars = null): string {
+    $buffer_level = ob_get_level();
+    $fetch_level = $buffer_level + 1;
     ob_start();
 
     try {
       $this->display($filename, $view_vars);
-      $results = ob_get_contents();
-    } finally {
-      ob_end_clean();
-    }
 
-    return $results;
+      while (ob_get_level() > $fetch_level) {
+        if (!(ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE) || !ob_end_flush())
+          throw new RuntimeException("Unable to close a nested output buffer in view '{$filename}'.", 500);
+      }
+
+      if (ob_get_level() < $fetch_level)
+        throw new RuntimeException("View '{$filename}' closed the output buffer opened by fetch().", 500);
+
+      return ob_get_clean();
+    } catch (Throwable $e) {
+      while (($current_level = ob_get_level()) > $buffer_level) {
+        if (!(ob_get_status()['flags'] & PHP_OUTPUT_HANDLER_REMOVABLE))
+          break;
+
+        try {
+          ob_end_clean();
+        } catch (Throwable) {
+          // Keep the original error if an output handler throws during cleanup.
+        }
+
+        if (ob_get_level() >= $current_level)
+          break;
+      }
+
+      throw $e;
+    }
   }
 
   /**
@@ -133,8 +174,17 @@ class NanoMVC_View {
     if (!$this->filepath)
       throw new Exception("View '{$view_name}' was not found.", 500);
 
-    extract($this->view_vars);
-    if (isset($view_vars)) extract($view_vars);
+    $this->_check_reserved_view_var($view_vars);
+    $this->cur_vars = $view_vars;
+    unset($view_name, $view_vars);
+
+    try {
+      extract($this->view_vars);
+      if ($this->cur_vars)
+        extract($this->cur_vars);
+    } finally {
+      $this->cur_vars = null;
+    }
 
     try {
       include $this->filepath;
