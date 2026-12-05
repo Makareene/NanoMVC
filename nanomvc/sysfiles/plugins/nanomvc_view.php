@@ -20,11 +20,11 @@ class NanoMVC_View {
   /** Variables shared by all views rendered by this instance. */
   protected array $view_vars = [];
 
-  /** Variables passed to the current view before extraction. */
-  protected ?array $cur_vars = null;
-
   /** Path of the view currently being rendered, or false if none is active. */
   protected string|bool $filepath = false;
+
+  /** Cached template renderer, built once on first use (see view_renderer()). */
+  protected static ?Closure $view_renderer = null;
 
   /**
    * Class constructor
@@ -34,6 +34,36 @@ class NanoMVC_View {
   public function __construct() {}
 
   /**
+   * Build the isolated template renderer.
+   *
+   * The include must not run inside an object method: PHP would bind $this
+   * and the whole class scope into the included file. A static closure has
+   * no $this, and Closure::bind(..., null, null) also drops the class scope.
+   * Arguments are read on the spot via func_get_arg()/func_get_args() and
+   * are never stored in local variables, so neither the extracts nor the
+   * template can clobber them and no service variables remain visible inside
+   * the template: it sees only the extracted view variables plus the standard
+   * PHP scope.
+   *
+   * @access protected
+   * @return Closure
+   */
+  protected static function view_renderer(): Closure {
+    if (self::$view_renderer === null) {
+      $renderer = static function (): void {
+        if (!is_string(func_get_args()[0] ?? null) || func_get_arg(0) === '')
+          throw new Exception('View path must be a non-empty string.', 500);
+        extract(func_get_args()[1] ?? []);   // shared vars first
+        extract(func_get_args()[2] ?? []);   // local vars second, they win
+        include (func_get_arg(0));
+      };
+      // Unbind the class scope so templates cannot reach private members of NanoMVC_View.
+      self::$view_renderer = Closure::bind($renderer, null, null);
+    }
+    return self::$view_renderer;
+  }
+
+  /**
    * assign
    *
    * assign view variables
@@ -41,7 +71,7 @@ class NanoMVC_View {
    * @access public
    * @param  string|int|array|object $key variable key or collection of values
    * @param  mixed $value value for a single variable
-   */    
+   */
   public function assign(mixed $key, mixed $value = null): void {
     if (is_string($key) || is_int($key)) {
       $this->_check_reserved_view_var($key);
@@ -76,10 +106,10 @@ class NanoMVC_View {
    * @param  string $view_name the name of the view file
    * @param  array|null $view_vars variables for this view
    * @return void
-   */    
+   */
   public function display(string $view_name, ?array $view_vars = null): void {
     $this->_display($view_name, $view_vars);
-  }  
+  }
 
   /**
    * fetch
@@ -90,7 +120,7 @@ class NanoMVC_View {
    * @param  string $filename
    * @param  array|null $view_vars
    * @return string contents of view
-   */    
+   */
   public function fetch(string $filename, ?array $view_vars = null): string {
     $buffer_level = ob_get_level();
     $fetch_level = $buffer_level + 1;
@@ -136,7 +166,7 @@ class NanoMVC_View {
    * @param  string $view_name
    * @param  array|null $view_vars
    * @return void
-   */    
+   */
   public function sysview(string $view_name, ?array $view_vars = null): void {
     $this->_display($view_name, $view_vars);
   }
@@ -163,7 +193,7 @@ class NanoMVC_View {
   /**
    * _view
    *
-   * internal: display a view file
+   * internal: display a view file in an isolated scope (see view_renderer())
    *
    * @access protected
    * @param string $view_name view name without suffix or extension
@@ -175,19 +205,9 @@ class NanoMVC_View {
       throw new Exception("View '{$view_name}' was not found.", 500);
 
     $this->_check_reserved_view_var($view_vars);
-    $this->cur_vars = $view_vars;
-    unset($view_name, $view_vars);
 
     try {
-      extract($this->view_vars);
-      if ($this->cur_vars)
-        extract($this->cur_vars);
-    } finally {
-      $this->cur_vars = null;
-    }
-
-    try {
-      include $this->filepath;
+      (self::view_renderer())($this->filepath, $this->view_vars, $view_vars ?? []);
     } catch (Throwable $e) {
       throw new Exception("Trying to include view '{$this->filepath}': " . $e->getMessage(), 500);
     }
