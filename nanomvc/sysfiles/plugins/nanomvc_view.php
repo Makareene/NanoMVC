@@ -209,7 +209,7 @@ class NanoMVC_View {
     try {
       (self::view_renderer())($this->filepath, $this->view_vars, $view_vars ?? []);
     } catch (Throwable $e) {
-      throw new Exception("Trying to include view '{$this->filepath}': " . $e->getMessage(), 500);
+      throw new Exception("Trying to include view '{$this->filepath}': " . $e->getMessage(), 500, $e);
     }
   }
 

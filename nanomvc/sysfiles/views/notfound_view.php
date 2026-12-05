@@ -23,13 +23,12 @@
     <h1>NanoMVC Not Found</h1>
 <?php endif ?>
 
-    <div style="display: block; margin: 1em 0; padding: .33em 6px; background-color: #fff3cd; border: 1px solid #ffb84d; color: #7a4d00; text-align: left">
-      <b>Type:</b> <?= htmlspecialchars((string)$code_val, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
-      <?php if ($show_error): ?>
-      <br><b>Message:</b> <?= htmlspecialchars((string)$message, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?><br>
-      <b>File:</b> <?= htmlspecialchars((string)$file, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?><br>
-      <b>Line:</b> <?= htmlspecialchars((string)$line, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>
-      <?php endif ?>
+<?php
+$esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+?>
+    <div style="display: block; margin: 1em 0; padding: .33em 6px; background-color: #fff3cd; border: 1px solid #ffb84d; color: #7a4d00; text-align: left; overflow-wrap: anywhere">
+      <b><?= $esc($err_kind) ?> error:</b> <?= $esc($code_val) ?>
+      <?php $view->sysview('error_diag', get_defined_vars()) ?>
     </div>
 
 <?php if (!$outputed): ?>
