@@ -66,7 +66,7 @@ class NanoMVC_Library_BlogMenu {
           $categories[$filename]['_link'] = '/' . $filename;
         } else continue;
       } catch (Throwable $e) {
-        throw new Exception("Invalid JSON metadata in the controller '{$filename}': " . $e->getMessage(), 500);
+        throw new Exception("Invalid JSON metadata in the controller '{$filename}': " . $e->getMessage(), 500, $e);
       }
 
     }
@@ -135,7 +135,7 @@ class NanoMVC_Library_BlogMenu {
           } else continue;
 
         } catch (Throwable $e) {
-          throw new Exception("Invalid blog metadata in method '{$name} > {$method}': " . $e->getMessage(), 500);
+          throw new Exception("Invalid blog metadata in method '{$name} > {$method}': " . $e->getMessage(), 500, $e);
         }
       }
     }
