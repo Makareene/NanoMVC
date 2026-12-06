@@ -57,20 +57,26 @@ class NanoMVC_ErrorHandler extends ErrorException {
     $file     = $e->getFile();
     $line     = $e->getLine();
 
-    $statuses = self::_get_statuses();
-    $view_vars = [ 'code'       => $code
-                  ,'code_val'   => $code_val
-                  ,'message'    => $message
-                  ,'file'       => $file
-                  ,'line'       => $line
-                  ,'outputed'   => headers_sent() ? 1 : 0
-                  ,'show_error' => ini_get('display_errors') === '1'
-                                && (isset($statuses[$code]) || $code === 0 || (error_reporting() & $code))
-                  ,'statuses'   => $statuses
-                 ];
-
     $app = nmvc::instance();
     $views = $app->getView();
+
+    $statuses = self::_get_statuses();
+    $view_vars = [ 'code'        => $code
+                  ,'code_val'    => $code_val
+                  ,'err_kind'    => isset($statuses[$code]) ? 'HTTP' : 'PHP'
+                  ,'type'        => get_class($e)
+                  ,'message'     => $message
+                  ,'file'        => $file
+                  ,'line'        => $line
+                  ,'prev_errors' => self::_prevErrors($e)
+                  ,'trace'       => $e->getTraceAsString()
+                  ,'outputed'    => headers_sent() ? 1 : 0
+                  ,'show_error'  => ini_get('display_errors') === '1'
+                                && (isset($statuses[$code]) || $code === 0 || (error_reporting() & $code))
+                  ,'statuses'    => $statuses
+                  ,'view'        => $views
+                 ];
+
     $is_json = isset($_GET['is_ajax_json']);
     $default_view = in_array($code, [404, 410], true) ? 'notfound' : 'error';
     $view_name = $is_json
@@ -98,6 +104,28 @@ class NanoMVC_ErrorHandler extends ErrorException {
   }
 
   /**
+   * Collect the chain of previous exceptions for diagnostics.
+   *
+   * @param Throwable $e
+   * @return array
+   */
+  private static function _prevErrors(Throwable $e): array {
+    $chain = [];
+
+    while (($prev = $e->getPrevious()) !== null) {
+      $chain[] = [ 'type'    => get_class($prev)
+                  ,'code'    => $prev->getCode()
+                  ,'message' => $prev->getMessage()
+                  ,'file'    => $prev->getFile()
+                  ,'line'    => $prev->getLine()
+                 ];
+      $e = $prev;
+    }
+
+    return $chain;
+  }
+
+  /**
    * Display the original error directly when the selected view fails.
    *
    * @param array $view_vars
@@ -110,16 +138,21 @@ class NanoMVC_ErrorHandler extends ErrorException {
     $name = $view_vars['code_val'];
 
     if ($is_json) {
-      $data = [ 'err_type' => isset($view_vars['statuses'][$code]) ? 'HTTP' : 'Error'
+      $data = [ 'err_type' => $view_vars['err_kind']
                ,'err_code' => $code
                ,'err_name' => $name
               ];
 
-      if ($view_vars['show_error'])
-        $data += [ 'err_msg'  => $view_vars['message']
-                  ,'err_file' => $view_vars['file']
-                  ,'err_line' => $view_vars['line']
+      if ($view_vars['show_error']) {
+        $data += [ 'err_class' => $view_vars['type']
+                  ,'err_msg'   => $view_vars['message']
+                  ,'err_file'  => $view_vars['file']
+                  ,'err_line'  => $view_vars['line']
                  ];
+
+        if (!empty($view_vars['prev_errors'])) $data['err_prev']  = $view_vars['prev_errors'];
+        if (!empty($view_vars['trace']))       $data['err_trace'] = $view_vars['trace'];
+      }
 
       if (!headers_sent())
         header('Content-Type: application/json');
@@ -128,11 +161,19 @@ class NanoMVC_ErrorHandler extends ErrorException {
       return;
     }
 
-    $text = $code . ' ' . $name;
+    $text = $view_vars['err_kind'] . ' error: ' . $code . ' ' . $name;
 
     if ($view_vars['show_error']) {
+      $text .= "\nClass: " . $view_vars['type'] . ' [' . $view_vars['code'] . ']';
       $text .= "\n" . $view_vars['message'];
       $text .= "\n" . $view_vars['file'] . ':' . $view_vars['line'];
+
+      foreach ($view_vars['prev_errors'] as $i => $prev)
+        $text .= "\nPrevious #" . ($i + 1) . ": {$prev['type']} [{$prev['code']}] {$prev['message']} ({$prev['file']}:{$prev['line']})";
+
+      if (!empty($view_vars['trace']))
+        $text .= "\nTrace:\n" . $view_vars['trace'];
+
       $text .= "\nError rendering view: " . $view_error->getMessage();
     }
 
