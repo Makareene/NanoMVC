@@ -1,9 +1,12 @@
 <?php
-$esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+if (!isset($esc) || !($esc instanceof Closure))
+  $esc = fn($v) => htmlspecialchars((string)$v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+
 $cut = function ($v) use ($esc) {
+  $limit = 200;
   $s = (string)$v;
-  if (mb_strlen($s) <= 200) return $esc($s);
-  return '<details><summary>' . $esc(mb_substr($s, 0, 200)) . '&hellip;</summary><div>' . $esc($s) . '</div></details>';
+  if (mb_strlen($s, 'UTF-8') <= $limit) return $esc($s);
+  return '<details><summary>' . $esc(mb_substr($s, 0, $limit, 'UTF-8')) . '&hellip;</summary><div>' . $esc($s) . '</div></details>';
 };
 ?>
 <?php if ($show_error): ?>
@@ -13,7 +16,7 @@ $cut = function ($v) use ($esc) {
       <b>Line:</b> <?= $esc($line) ?>
       <?php if (!empty($prev_errors)): ?>
       <br><details>
-        <summary><b>Previous errors (<?= count($prev_errors) ?>)</b></summary>
+        <summary><b>Exception chain (<?= count($prev_errors) ?>)</b></summary>
         <ol style="margin: .5em 0 0 1.2em; padding: 0">
           <?php foreach ($prev_errors as $prev): ?>
           <li>
